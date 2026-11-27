@@ -1,0 +1,141 @@
+/* Navigation panels share Command Center tokens; the map remains an observation surface. */
+.cc-cockpit { background: var(--mgl-bg-primary); isolation: isolate; height: max(46rem, calc(100dvh - 8rem)); }
+.cc-cockpit #cockpitMap { min-height: 40rem; z-index: 1; border: 0; border-radius: var(--mgl-radius-lg); }
+.cc-cockpit-top, .cc-cockpit-bottom { pointer-events: none; }
+.cc-cockpit-panel-width { max-width: 680px; pointer-events: auto; }
+.cc-cockpit .cc-cockpit-hud { background: var(--mgl-bg-surface); border: 1px solid var(--mgl-border-strong); box-shadow: var(--mgl-shadow-lg); color: var(--mgl-text-main); }
+.cc-cockpit .cc-cockpit-instruction { border-inline-start: 4px solid var(--mgl-accent-primary); }
+.cc-cockpit .text-white { color: var(--mgl-text-main) !important; }
+.cc-cockpit .text-white-50 { color: var(--mgl-text-secondary) !important; }
+.cc-cockpit .text-warning { color: var(--mgl-warning) !important; }
+.cc-cockpit #maneuverDist { background: var(--mgl-warning-solid); color: var(--mgl-text-inverse) !important; }
+.cc-cockpit .cc-cockpit-maneuver { flex-shrink: 0; width: 54px; height: 54px; background: var(--mgl-button-primary); color: var(--mgl-text-inverse); font-size: 1.8rem; }
+.cc-cockpit .cc-cockpit-close { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; padding: .6rem; }
+.cc-cockpit .btn { min-height: 44px; }
+.cc-cockpit .btn-outline-light { color: var(--mgl-text-main); border-color: var(--mgl-border-strong); background: var(--mgl-bg-surface); }
+.cc-cockpit .btn-outline-light:hover { background: var(--mgl-bg-hover); }
+.cc-cockpit .btn-dark { background: var(--mgl-bg-surface); color: var(--mgl-text-main); border-color: var(--mgl-border-strong) !important; }
+.cc-cockpit-progress { height: 4px; background: var(--mgl-bg-elevated); }
+.cc-cockpit-progress .progress-bar { background: var(--mgl-accent-primary); }
+.cc-cockpit-connection { display: flex; align-items: center; gap: .5rem; margin-bottom: .65rem; color: var(--mgl-text-secondary); font-size: .68rem; }
+.cc-cockpit-connection > i { color: var(--mgl-color-link); }
+.cc-cockpit-map-status { margin: 0 0 .5rem; font-size: .63rem; line-height: 1.4; color: var(--mgl-text-secondary); }
+.cc-cockpit-feedback, .cc-cockpit-queue-state { margin: 0 0 .5rem; font-size: .68rem; line-height: 1.4; }
+.cc-cockpit-queue-state { color: var(--mgl-warning); }
+.cc-cockpit-queue-state[data-state="confirmed"] { color: var(--mgl-success); }
+.cc-cockpit-queue-state[data-state="conflict"] { color: var(--mgl-error); }
+.cc-cockpit #cockpitMap[data-map-status]::after { display: none; }
+.cc-cockpit [data-state="connected"], .cc-cockpit #positionSourceBadge[data-state="received"] { color: var(--mgl-success) !important; }
+.cc-cockpit [data-state="closed"], .cc-cockpit [data-state="reconnecting"], .cc-cockpit #positionSourceBadge:is([data-state="stale"], [data-state="simulated"]) { color: var(--mgl-warning) !important; }
+.cc-cockpit #positionSourceBadge { display: inline-block; white-space: normal; line-height: 1.5; padding: 0; font-size: .68rem; }
+.cc-cockpit .driver-route-summary { display: grid !important; grid-template-columns: 1.15fr 1fr 1fr; min-height: 0; }
+.cc-cockpit .driver-route-summary > div { min-width: 0; }
+.cc-cockpit .driver-route-summary h4 { margin-block: .25rem !important; font-size: clamp(1rem, 2.5vw, 1.4rem); }
+.cc-cockpit .driver-route-summary .fs-8 { font-size: .65rem !important; }
+.cc-cockpit .driver-route-summary .small { font-size: .63rem; }
+.cc-cockpit .leaflet-control-layers { max-width: 12rem; }
+.cc-cockpit .leaflet-control-attribution { font-size: .56rem; }
+#modalPODNavegacao .signature-pad-container { background: var(--mgl-on-solid) !important; }
+#sigCanvasNav { touch-action: none; width: 100%; max-width: 100%; height: 200px; background: var(--mgl-on-solid); border: 1px dashed var(--mgl-border-strong); border-radius: var(--mgl-radius-sm); }
+#modalPODNavegacao .modal-header .text-white-50 { color: var(--mgl-text-secondary) !important; }
+@media (max-width: 575.98px) {
+    .cc-cockpit-top, .cc-cockpit-bottom { padding-inline: .65rem !important; }
+    .cc-cockpit-panel-width { padding-inline: 0; }
+    .cc-cockpit .cc-cockpit-instruction > .p-3 { padding: .7rem !important; gap: .6rem !important; }
+    .cc-cockpit .cc-cockpit-maneuver { width: 42px; height: 48px; font-size: 1.45rem; }
+    .cc-cockpit #maneuverRoad { font-size: .94rem; }
+    .cc-cockpit .cc-cockpit-close { min-width: 40px; padding: .5rem; }
+    .cc-cockpit .driver-route-summary { gap: .4rem !important; }
+    .cc-cockpit .driver-route-summary .fs-8 { font-size: .58rem !important; }
+    .cc-cockpit .driver-route-summary h4 { font-size: .95rem; }
+    .cc-cockpit #positionSourceBadge { font-size: .6rem; }
+    .cc-cockpit #btnToggleGps { max-width: calc(100vw - 2rem); font-size: .75rem; }
+    #modalPODNavegacao .modal-body { padding: 1rem !important; }
+    #modalPODNavegacao .modal-title { font-size: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cc-cockpit .progress-bar { transition: none; }
+}
+.mgl-hud-toast { position: fixed; z-index: 1090; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(360px, calc(100vw - 2rem)); padding: 1rem; border: 1px solid var(--mgl-border-strong); border-radius: var(--mgl-radius-lg); background: var(--mgl-bg-surface); color: var(--mgl-text-main); box-shadow: var(--mgl-shadow-lg); text-align: center; transition: opacity var(--mgl-transition); }
+.mgl-hud-toast p { color: var(--mgl-text-secondary); }
+@media (prefers-reduced-motion: reduce) { .mgl-hud-toast { transition: none; } }
+.cc-gps-sync { margin-bottom: .5rem; padding: .5rem .65rem; border: 1px solid var(--mgl-border-subtle); border-radius: var(--mgl-radius-md); color: var(--mgl-text-secondary); font-size: .68rem; }
+.cc-gps-sync-line { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.cc-gps-sync small { display: block; margin-top: .2rem; }
+.cc-gps-sync .btn { min-height: 44px; flex-shrink: 0; }
+.cc-gps-sync summary { cursor: pointer; padding-block: .35rem; }
+.cc-gps-sync details p { margin: .4rem 0 0; line-height: 1.5; }
+.cc-gps-sync[data-state="storage-error"], .cc-gps-sync[data-state="account-mismatch"] { border-color: var(--mgl-error); }
+
+/* Reserve real space for each driver panel so GPS never sits under the POD panel. */
+body.cc-driver-navigation .cc-cockpit {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(6rem, 1fr) auto;
+    height: auto;
+    overflow: visible;
+}
+body.cc-driver-navigation .cc-cockpit #cockpitMap {
+    position: relative;
+    grid-area: 2 / 1;
+    height: 100%;
+    min-height: 0;
+}
+body.cc-driver-navigation .cc-cockpit-top,
+body.cc-driver-navigation .cc-cockpit-bottom { position: relative !important; min-width: 0; }
+body.cc-driver-navigation .cc-cockpit-top { grid-row: 1; }
+body.cc-driver-navigation .cc-cockpit-bottom { grid-row: 3; }
+body.cc-driver-navigation .cc-cockpit-controls {
+    position: relative !important;
+    grid-area: 2 / 1;
+    top: auto !important;
+    transform: none !important;
+    align-self: center;
+    justify-self: end;
+}
+/* The grid can grow on landscape/keyboard resize or expanded queue details. */
+
+/* Driver cockpit: concise context, a usable map, and critical actions before diagnostics. */
+body.cc-driver-navigation .cc-cockpit { grid-template-rows: auto minmax(14rem, 1fr) auto; }
+.cc-driver-nav-header { padding: .45rem .7rem; }
+.cc-driver-nav-header h1 { font-size: .94rem; font-weight: 800; margin: 0; }
+.cc-driver-nav-header p { margin: .1rem 0 .55rem; font-size: .7rem; line-height: 1.4; }
+body.cc-driver-navigation .cc-cockpit-top { padding: .5rem !important; }
+body.cc-driver-navigation .cc-cockpit-bottom { padding: .5rem !important; }
+body.cc-driver-navigation .cc-cockpit-bottom .cc-cockpit-hud { padding: .65rem !important; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .35rem; }
+body.cc-driver-navigation .cc-cockpit-bottom .cc-cockpit-hud > * { grid-column: 1 / -1; margin: 0 !important; }
+body.cc-driver-navigation .cc-cockpit-bottom .cc-cockpit-hud > .d-grid { grid-column: 1; order: 4; }
+body.cc-driver-navigation .cc-cockpit-bottom .cc-cockpit-hud > .driver-emergency-button { grid-column: 2; order: 4; font-size: .8rem; }
+body.cc-driver-navigation .driver-pod-button { min-height: 46px !important; padding: .5rem !important; font-size: .8rem !important; }
+.cc-driver-diagnostics { order: 5; font-size: .7rem; color: var(--mgl-text-secondary); }
+.cc-driver-diagnostics > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.cc-driver-diagnostics > summary::before { content: '▸'; margin-inline-end: .5rem; }
+.cc-driver-diagnostics[open] > summary::before { content: '▾'; }
+body.cc-driver-navigation .driver-route-summary { min-height: 3.5rem; padding: .25rem 0; }
+body.cc-driver-navigation .driver-route-summary .driver-route-metric .fs-8 { font-size: .6rem !important; }
+body.cc-driver-navigation #positionSourceBadge { font-size: .6rem; }
+body.cc-driver-navigation .cc-cockpit-connection { font-size: .6rem; }
+body.cc-driver-navigation .cc-cockpit-controls { align-self: end; margin-block-end: 1.25rem; max-width: calc(100% - 1rem); }
+#demoRouteControls { display: flex; flex-direction: column; gap: .35rem; }
+#demoRouteControls .btn, #btnFollowPosition { font-size: .7rem; padding: .45rem .65rem; }
+body.cc-driver-navigation:has(#demoRouteControls[data-route-available="true"]) #btnToggleGps { display: none !important; }
+.cc-map-tile-state { position: absolute; z-index: 2; top: 7rem; left: 1rem; max-width: calc(100% - 2rem); margin: 0; padding: .35rem .55rem; background: var(--mgl-bg-surface); color: var(--mgl-text-main); border-radius: var(--mgl-radius-sm); font-size: .68rem; pointer-events: none; }
+@media (min-width: 650px) and (max-height: 600px) {
+    body.cc-driver-navigation .cc-cockpit { grid-template-columns: minmax(15rem,19rem) minmax(0,1fr); grid-template-rows: auto 1fr; }
+    body.cc-driver-navigation .cc-cockpit-top { grid-area: 1 / 1; }
+    body.cc-driver-navigation .cc-cockpit-bottom { grid-area: 2 / 1; align-self: start; }
+    body.cc-driver-navigation .cc-cockpit #cockpitMap, body.cc-driver-navigation .cc-cockpit-controls { grid-area: 1 / 2 / 3 / 3; }
+    body.cc-driver-navigation .cc-cockpit #cockpitMap { min-height: 100dvh; }
+    .cc-map-tile-state { left: 20rem; top: .5rem; max-width: calc(100% - 21rem); }
+}
+
+/* Accessible adaptive sheet: critical actions precede the scrollable diagnostics. */
+body.cc-driver-navigation .cc-cockpit-top { padding-top:max(.5rem,env(safe-area-inset-top)) !important; padding-inline-start:max(.5rem,env(safe-area-inset-left)) !important; padding-inline-end:max(.5rem,env(safe-area-inset-right)) !important; }
+body.cc-driver-navigation .cc-cockpit-bottom { padding-bottom:max(.5rem,env(safe-area-inset-bottom)) !important; padding-inline-start:max(.5rem,env(safe-area-inset-left)) !important; padding-inline-end:max(.5rem,env(safe-area-inset-right)) !important; }
+body.cc-driver-navigation .cc-cockpit-bottom .cc-cockpit-hud { border-radius:1.35rem 1.35rem .75rem .75rem !important; }
+.cc-driver-diagnostics[open] { max-block-size:min(32dvh,18rem); overflow-y:auto; overscroll-behavior:contain; }
+.cc-driver-diagnostics > summary { position:sticky; top:0; background:var(--mgl-bg-surface); z-index:1; }
+
+.cc-planning-update { display:flex; gap:.5rem; align-items:center; font-size:.67rem; line-height:1.35; padding-block:.4rem; color:var(--mgl-amber); pointer-events:auto; }
+.cc-planning-update[hidden] { display:none; }
+.cc-planning-update .btn { min-height:44px; flex-shrink:0; font-size:.7rem; }

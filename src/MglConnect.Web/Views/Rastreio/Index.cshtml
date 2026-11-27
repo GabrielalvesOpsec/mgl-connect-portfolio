@@ -1,0 +1,341 @@
+@model MglConnect.Web.ViewModels.RastreioViewModel
+@{
+    ViewData["Title"] = "Rastreamento";
+    var entrega = Model.Entrega;
+    var status = entrega?.StatusEntrega ?? "Em atualização";
+    var statusTone = status switch
+    {
+        "Entregue" => "delivered",
+        "Em transporte" => "transit",
+        "Pendente" => "pending",
+        "Cancelada" => "cancelled",
+        _ => "neutral"
+    };
+    var statusTitle = status switch
+    {
+        "Entregue" => "Entrega concluída",
+        "Em transporte" => "A caminho do destino",
+        "Pendente" => "Preparando sua entrega",
+        "Cancelada" => "Entrega cancelada",
+        _ => "Atualização operacional"
+    };
+    var statusDetail = entrega?.InformacoesPublicasReduzidas == true
+        ? "Por segurança, códigos antigos exibem apenas o status. Solicite ao remetente um código atualizado para ver detalhes."
+        : status switch
+    {
+        "Entregue" when entrega?.DataEntregaRealizada is DateTime data => $"Conclusão confirmada em {data:dd/MM/yyyy 'às' HH:mm} UTC.",
+        "Entregue" => "A operação confirmou a conclusão desta entrega.",
+        "Em transporte" => "Acompanhe as atualizações operacionais ao longo da viagem.",
+        "Pendente" => "Acompanhe aqui a próxima atualização da operação.",
+        "Cancelada" => "Consulte sua conta para obter mais informações sobre esta entrega.",
+        _ => "Consulte novamente para acompanhar o estado da entrega."
+    };
+    var etapa = status switch { "Pendente" => 1, "Em transporte" => 2, "Entregue" => 3, _ => 0 };
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/command-tracking.css" asp-append-version="true" />
+}
+
+<section class="cc-tracking" aria-labelledby="trackingPageTitle">
+    <header class="cc-section-heading cc-tracking-page-heading">
+        <div>
+            <span class="cc-eyebrow"><i class="bi bi-radar" aria-hidden="true"></i> Acompanhamento de entregas</span>
+            <h1 id="trackingPageTitle">Cada etapa, conectada.</h1>
+            <p>Consulte o status da sua entrega e acompanhe as atualizações compartilhadas pela operação.</p>
+        </div>
+        <span class="cc-tracking-public-label"><i class="bi bi-shield-check" aria-hidden="true"></i> Consulta pública protegida</span>
+    </header>
+
+    <section class="cc-panel cc-tracking-search" aria-labelledby="trackingSearchTitle">
+        <div class="cc-tracking-search-copy">
+            <span class="cc-tracking-surface-icon"><i class="bi bi-box-seam" aria-hidden="true"></i></span>
+            <div><h2 id="trackingSearchTitle">Rastrear uma entrega</h2><p>Use o código informado no seu pedido.</p></div>
+        </div>
+        <form action="@Url.Content("~/Rastreio")" method="get" role="search">
+            <label for="trackingCode" class="form-label">Código de rastreamento</label>
+            <div class="cc-tracking-query">
+                <input id="trackingCode" type="text" name="codigo" value="@Model.CodigoBuscado" class="form-control"
+                       maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                       placeholder="Digite o código da entrega" required />
+                <button class="btn btn-primary" type="submit"><i class="bi bi-search" aria-hidden="true"></i> Consultar entrega</button>
+            </div>
+        </form>
+    </section>
+
+    @if (!Model.Pesquisado)
+    {
+        <section class="cc-panel cc-tracking-empty" aria-labelledby="trackingEmptyTitle">
+            <span class="cc-tracking-empty-icon"><i class="bi bi-geo-alt" aria-hidden="true"></i></span>
+            <span class="cc-eyebrow">Do início à conclusão</span>
+            <h2 id="trackingEmptyTitle">Sua entrega tem uma história.</h2>
+            <p>Informe o código para consultar o estado atual, a previsão disponível e a linha do tempo da sua entrega.</p>
+            <div class="cc-tracking-empty-features">
+                <span><i class="bi bi-clock-history" aria-hidden="true"></i> Histórico operacional</span>
+                <span><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Atualizações conectadas</span>
+                <span><i class="bi bi-shield-lock" aria-hidden="true"></i> Dados pessoais protegidos</span>
+            </div>
+        </section>
+    }
+    else if (entrega == null)
+    {
+        <section class="cc-panel cc-tracking-empty cc-tracking-error" aria-labelledby="trackingErrorTitle">
+            <span class="cc-tracking-empty-icon"><i class="bi bi-search" aria-hidden="true"></i></span>
+            <h2 id="trackingErrorTitle">Não foi possível consultar a entrega</h2>
+            <p role="status">@Model.MensagemErro</p>
+            <a href="@Url.Content("~/Rastreio")" class="btn btn-outline-secondary"><i class="bi bi-arrow-left" aria-hidden="true"></i> Fazer nova consulta</a>
+        </section>
+    }
+    else
+    {
+        <section class="cc-panel cc-tracking-result" aria-labelledby="publicTrackingHeadline">
+            <div class="cc-tracking-result-header">
+                <div class="cc-tracking-result-intro">
+                    <span id="publicDeliveryStatus" class="cc-status" data-status="@statusTone">@status</span>
+                    <h2 id="publicTrackingHeadline">@statusTitle</h2>
+                    <p id="publicTrackingDetail">@statusDetail</p>
+                    @if (entrega.InformacoesPublicasReduzidas)
+                    {
+                        <span class="cc-tracking-connection" role="status" data-state="unavailable">Atualizações em tempo real indisponíveis para códigos antigos.</span>
+                    }
+                    else
+                    {
+                        <span id="trackingConnectionStatus" class="cc-tracking-connection" role="status" aria-live="polite" data-state="connecting">Conectando atualizações…</span>
+                    }
+                </div>
+                <div class="cc-tracking-code-card">
+                    <span class="cc-tracking-label">Código de rastreamento</span>
+                    <div><strong>@entrega.CodigoRastreio</strong><button id="copyTrackingCode" type="button" class="cc-icon-button" data-tracking-code="@entrega.CodigoRastreio" aria-label="Copiar código de rastreamento" title="Copiar código"><i class="bi bi-clipboard" aria-hidden="true"></i></button></div>
+                </div>
+            </div>
+
+            <ol id="publicTrackingStages" class="cc-tracking-stages" aria-label="Etapas da entrega" hidden="@(etapa == 0)">
+                <li data-stage="1" data-stage-state="@(etapa > 1 ? "completed" : etapa == 1 ? "current" : "upcoming")" aria-current="@(etapa == 1 ? "step" : null)">
+                    <span class="cc-tracking-stage-icon"><i class="bi bi-box-seam" aria-hidden="true"></i></span><div><strong>Em preparação</strong><small>Estado operacional</small></div>
+                </li>
+                <li data-stage="2" data-stage-state="@(etapa > 2 ? "completed" : etapa == 2 ? "current" : "upcoming")" aria-current="@(etapa == 2 ? "step" : null)">
+                    <span class="cc-tracking-stage-icon"><i class="bi bi-truck" aria-hidden="true"></i></span><div><strong>Em transporte</strong><small>A caminho do destino</small></div>
+                </li>
+                <li data-stage="3" data-stage-state="@(etapa == 3 ? "current" : "upcoming")" aria-current="@(etapa == 3 ? "step" : null)">
+                    <span class="cc-tracking-stage-icon"><i class="bi bi-check2-circle" aria-hidden="true"></i></span><div><strong>Entrega concluída</strong><small>Confirmação da operação</small></div>
+                </li>
+            </ol>
+            <p id="publicTrackingStagesNote" class="cc-tracking-stages-note" hidden="@(etapa == 0)">As etapas representam o status da entrega, sem estimar distância percorrida.</p>
+        </section>
+
+        <div class="cc-tracking-content">
+            <section class="cc-panel" aria-labelledby="trackingTimelineTitle">
+                <header class="cc-panel-header"><div><h2 id="trackingTimelineTitle"><i class="bi bi-clock-history" aria-hidden="true"></i> Linha do tempo</h2><p>Eventos operacionais compartilhados para esta entrega.</p></div><span class="cc-tracking-label">Mais recentes primeiro</span></header>
+                <div class="cc-panel-body">
+                    <div class="tracking-timeline cc-tracking-timeline" id="publicTimeline" role="list" aria-label="Histórico da entrega" aria-live="polite" aria-relevant="additions">
+                        @{
+                            var eventosOrdenados = entrega.EventosRastreio.OrderByDescending(e => e.DataHora).ToList();
+                            bool isFirst = true;
+                        }
+                        @if (entrega.InformacoesPublicasReduzidas)
+                        {
+                            <p id="publicTimelineEmpty" class="cc-tracking-timeline-empty">A linha do tempo detalhada não está disponível para códigos antigos.</p>
+                        }
+                        else if (eventosOrdenados.Count == 0)
+                        {
+                            <p id="publicTimelineEmpty" class="cc-tracking-timeline-empty">Nenhum evento compartilhado até o momento. Novas atualizações aparecerão aqui.</p>
+                        }
+                        @foreach (var ev in eventosOrdenados)
+                        {
+                            <article class="timeline-event cc-tracking-event @(isFirst ? "latest" : "")" role="listitem" data-event-time="@DateTime.SpecifyKind(ev.DataHora, DateTimeKind.Utc).ToString("O")" data-event-status="@ev.StatusAssociado">
+                                <span class="timeline-icon-box"><i class="bi @ev.Icone" aria-hidden="true"></i></span>
+                                <div class="timeline-card">
+                                    <div class="cc-tracking-event-heading"><h3>@ev.Titulo</h3><time datetime="@DateTime.SpecifyKind(ev.DataHora, DateTimeKind.Utc).ToString("O")">@ev.DataHora.ToString("dd/MM/yyyy HH:mm") UTC</time></div>
+                                    @if (!string.IsNullOrWhiteSpace(ev.Descricao))
+                                    {
+                                        <p>@ev.Descricao</p>
+                                    }
+                                    <span class="cc-tracking-event-location"><i class="bi bi-geo-alt" aria-hidden="true"></i> @ev.Localidade</span>
+                                </div>
+                            </article>
+                            isFirst = false;
+                        }
+                    </div>
+                </div>
+            </section>
+
+            <aside class="cc-tracking-aside" aria-label="Informações públicas da entrega">
+                <section class="cc-panel" aria-labelledby="trackingSummaryTitle">
+                    <header class="cc-panel-header"><h2 id="trackingSummaryTitle">Resumo da entrega</h2><i class="bi bi-box-seam" aria-hidden="true"></i></header>
+                    <div class="cc-panel-body">
+                        @if (entrega.InformacoesPublicasReduzidas)
+                        {
+                            <p>As localidades e datas foram ocultadas para proteger dados pessoais associados a códigos antigos.</p>
+                        }
+                        else
+                        {
+                            <div class="cc-tracking-route-summary" aria-label="Localidades da entrega">
+                                @if (!string.IsNullOrWhiteSpace(entrega.CidadeOrigem))
+                                {
+                                    <div><span class="cc-tracking-route-point" aria-hidden="true"></span><div><span class="cc-tracking-label">Origem</span><strong>@entrega.CidadeOrigem / @entrega.EstadoOrigem</strong></div></div>
+                                }
+                                <div><span class="cc-tracking-route-point is-destination" aria-hidden="true"></span><div><span class="cc-tracking-label">Destino</span><strong>@entrega.CidadeDestino / @entrega.EstadoDestino</strong></div></div>
+                            </div>
+                            <dl class="cc-tracking-details">
+                                <div><dt>Destinatário</dt><dd>@entrega.DestinatarioNome</dd></div>
+                                <div><dt>Registro da entrega</dt><dd>@(entrega.DataCriacao?.ToString("dd/MM/yyyy") ?? "Não informado")</dd></div>
+                                <div><dt>Previsão de entrega</dt><dd>@(entrega.DataPrevisaoEntrega?.ToString("dd/MM/yyyy") ?? "Ainda não informada")</dd></div>
+                            </dl>
+                        }
+                    </div>
+                </section>
+                <section class="cc-panel cc-tracking-privacy" aria-labelledby="trackingPrivacyTitle">
+                    <span class="cc-tracking-surface-icon"><i class="bi bi-shield-lock" aria-hidden="true"></i></span>
+                    <h2 id="trackingPrivacyTitle">Mais detalhes, na sua conta.</h2>
+                    <p>Endereço completo e comprovante de entrega estão disponíveis na área autenticada, conforme seu perfil de acesso.</p>
+                    <a asp-controller="Account" asp-action="Login" class="btn btn-outline-secondary"><i class="bi bi-person-circle" aria-hidden="true"></i> Acessar minha conta</a>
+                </section>
+            </aside>
+        </div>
+    }
+</section>
+
+@section Scripts {
+    @if (Model.Entrega != null)
+    {
+        <script>
+            const trackingCode = @Json.Serialize(Model.Entrega.CodigoRastreio);
+            const copyButton = document.getElementById("copyTrackingCode");
+            copyButton?.addEventListener("click", () => copiarCodigoRastreio(trackingCode, copyButton));
+            if (!@Json.Serialize(Model.Entrega.InformacoesPublicasReduzidas)) {
+            const normalizedTrackingCode = trackingCode.trim().toUpperCase();
+            const connectionStatus = document.getElementById("trackingConnectionStatus");
+            const showConnectionStatus = (text, state) => {
+                if (!connectionStatus) return;
+                connectionStatus.textContent = text;
+                connectionStatus.dataset.state = state;
+            };
+            const statusConfig = {
+                "Pendente": { tone: "pending", title: "Preparando sua entrega", detail: "Acompanhe aqui a próxima atualização da operação.", stage: 1, icon: "bi-box-seam" },
+                "Em transporte": { tone: "transit", title: "A caminho do destino", detail: "Acompanhe as atualizações operacionais ao longo da viagem.", stage: 2, icon: "bi-truck" },
+                "Entregue": { tone: "delivered", title: "Entrega concluída", detail: "A operação confirmou a conclusão desta entrega.", stage: 3, icon: "bi-patch-check-fill" },
+                "Cancelada": { tone: "cancelled", title: "Entrega cancelada", detail: "Consulte sua conta para obter mais informações sobre esta entrega.", stage: 0, icon: "bi-x-circle" },
+                "Em atualização": { tone: "neutral", title: "Atualização operacional", detail: "Consulte novamente para acompanhar o estado da entrega.", stage: 0, icon: "bi-info-circle" }
+            };
+            const safeStatus = status => Object.hasOwn(statusConfig, status) ? status : "Em atualização";
+            const matchesTrackingCode = code => typeof code === "string" && code.trim().toUpperCase() === normalizedTrackingCode;
+            // SQLite returns UTC DateTime values without a Kind suffix. Treat the
+            // established public contract as UTC consistently in DOM/API/hub data.
+            const publicTimestamp = value => {
+                if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})?$/i.test(value)) return NaN;
+                return Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : value + "Z");
+            };
+            const applyPublicStatus = status => {
+                const currentStatus = safeStatus(status);
+                const config = statusConfig[currentStatus];
+                const badge = document.getElementById("publicDeliveryStatus");
+                badge.textContent = currentStatus;
+                badge.dataset.status = config.tone;
+                document.getElementById("publicTrackingHeadline").textContent = config.title;
+                document.getElementById("publicTrackingDetail").textContent = config.detail;
+                const stages = document.getElementById("publicTrackingStages");
+                stages.hidden = config.stage === 0;
+                document.getElementById("publicTrackingStagesNote").hidden = config.stage === 0;
+                stages.querySelectorAll("[data-stage]").forEach(item => {
+                    const stage = Number(item.dataset.stage);
+                    item.dataset.stageState = stage < config.stage ? "completed" : stage === config.stage ? "current" : "upcoming";
+                    if (stage === config.stage) item.setAttribute("aria-current", "step");
+                    else item.removeAttribute("aria-current");
+                });
+            };
+            let liveVersion = 0;
+            const upsertCheckpoint = (data, updateStatus = true) => {
+                const container = document.getElementById("publicTimeline");
+                const eventDate = publicTimestamp(data?.dataHora);
+                if (!container || !matchesTrackingCode(data?.codigoRastreio) || !Number.isFinite(eventDate)) return false;
+                const status = safeStatus(data.status);
+                const entries = Array.from(container.querySelectorAll("[data-event-time]"));
+                if (entries.some(entry => publicTimestamp(entry.dataset.eventTime) === eventDate && entry.dataset.eventStatus === status)) return false;
+                const latestTime = Math.max(0, ...entries.map(entry => publicTimestamp(entry.dataset.eventTime)).filter(Number.isFinite));
+                const event = document.createElement("article");
+                event.className = "timeline-event cc-tracking-event";
+                event.setAttribute("role", "listitem");
+                event.dataset.eventTime = new Date(eventDate).toISOString();
+                event.dataset.eventStatus = status;
+                const iconBox = document.createElement("span");
+                iconBox.className = "timeline-icon-box";
+                const icon = document.createElement("i");
+                icon.className = `bi ${statusConfig[status].icon}`;
+                icon.setAttribute("aria-hidden", "true");
+                iconBox.append(icon);
+                const card = document.createElement("div");
+                card.className = "timeline-card";
+                const heading = document.createElement("div");
+                heading.className = "cc-tracking-event-heading";
+                const title = document.createElement("h3");
+                title.textContent = typeof data.titulo === "string" ? data.titulo : "Atualização operacional";
+                const date = document.createElement("time");
+                date.dateTime = new Date(eventDate).toISOString();
+                date.textContent = new Date(eventDate).toLocaleString('pt-BR', { timeZone: 'UTC' }) + ' UTC';
+                heading.append(title, date);
+                const description = document.createElement("p");
+                description.textContent = typeof data.descricao === "string" ? data.descricao : "";
+                const location = document.createElement("span");
+                location.className = "cc-tracking-event-location";
+                location.textContent = typeof data.localidade === "string" ? data.localidade : "Atualização operacional";
+                card.append(heading, description, location);
+                event.append(iconBox, card);
+                document.getElementById("publicTimelineEmpty")?.remove();
+                const before = entries.find(entry => publicTimestamp(entry.dataset.eventTime) < eventDate);
+                if (before) container.insertBefore(event, before);
+                else container.append(event);
+                container.querySelectorAll(".latest").forEach(entry => entry.classList.remove("latest"));
+                container.querySelector(".cc-tracking-event")?.classList.add("latest");
+                if (updateStatus && eventDate >= latestTime) applyPublicStatus(status);
+                return true;
+            };
+            let recoveryPromise = null;
+            const recoverMissedCheckpoints = () => {
+                if (recoveryPromise) return recoveryPromise;
+                const versionAtStart = liveVersion;
+                recoveryPromise = (async () => {
+                    try {
+                        const response = await fetch('/api/rastreio/' + encodeURIComponent(trackingCode), {
+                            cache: 'no-store', headers: { Accept: 'application/json' }
+                        });
+                        if (!response.ok) return false;
+                        const snapshot = await response.json();
+                        if (!matchesTrackingCode(snapshot?.codigoRastreio) || !Array.isArray(snapshot.eventos)) return false;
+                        snapshot.eventos.forEach(event => upsertCheckpoint({ ...event, codigoRastreio: snapshot.codigoRastreio }, false));
+                        // A late snapshot must not reverse a live update received
+                        // while this single reconnection request was in flight.
+                        if (liveVersion === versionAtStart) applyPublicStatus(snapshot.status);
+                        return true;
+                    } catch { return false; }
+                })().finally(() => { recoveryPromise = null; });
+                return recoveryPromise;
+            };
+
+            if (typeof signalR === "undefined") {
+                showConnectionStatus("Atualizações indisponíveis. Consulte novamente mais tarde.", "unavailable");
+            } else {
+                const connection = new signalR.HubConnectionBuilder()
+                    .withUrl("/trackingHub")
+                    .withAutomaticReconnect()
+                    .build();
+                const joinTrackingGroup = () => connection.invoke("JoinTrackingGroup", trackingCode);
+                connection.onreconnecting(() => showConnectionStatus("Reconectando atualizações…", "reconnecting"));
+                connection.onclose(() => showConnectionStatus("Atualizações desconectadas", "closed"));
+                connection.onreconnected(async () => {
+                    try {
+                        await joinTrackingGroup();
+                        const restored = await recoverMissedCheckpoints();
+                        showConnectionStatus(restored ? "Atualizações conectadas" : "Conexão retomada; não foi possível recuperar o histórico. Consulte novamente.", restored ? "connected" : "unavailable");
+                    } catch { showConnectionStatus("Atualizações indisponíveis", "unavailable"); }
+                });
+                connection.on("ReceiveCheckpointUpdate", data => {
+                    if (upsertCheckpoint(data)) liveVersion++;
+                });
+                connection.start().then(joinTrackingGroup).then(() => {
+                    showConnectionStatus("Atualizações conectadas", "connected");
+                }).catch(() => showConnectionStatus("Atualizações indisponíveis", "unavailable"));
+            }
+            }
+        </script>
+    }
+}

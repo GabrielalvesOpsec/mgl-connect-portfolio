@@ -1,0 +1,72 @@
+.cc-routing { min-width: 0; }
+.cc-routing-heading { display:flex; justify-content:space-between; gap:1rem; align-items:center; margin-bottom:1rem; }
+.cc-routing h1 { font-size:clamp(1.5rem,3vw,2rem); margin:.3rem 0; }
+.cc-routing-heading p { margin:0; color:var(--mgl-text-secondary); }
+.cc-route-parameters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; padding:1rem; }
+.cc-route-parameters label { display:block; font-size:.8rem; margin-bottom:.3rem; }
+.cc-route-wide { grid-column:1/-1; }
+.cc-route-cost-inputs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.75rem; margin-block:.75rem; }
+.cc-routing summary, .cc-routing .btn { min-height:44px; padding-block:.65rem; }
+.cc-routing summary { cursor:pointer; }
+.cc-routing-notice { padding:1rem 0; font-size:.85rem; color:var(--mgl-text-secondary); }
+.cc-routing-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:.75rem; }
+.cc-routing-metrics > div { padding:1rem; background:var(--mgl-bg-surface); border:1px solid var(--mgl-border-subtle); border-radius:var(--mgl-radius-md); min-width:0; }
+.cc-routing-metrics dt, .cc-routing-metrics small { font-size:.7rem; color:var(--mgl-text-secondary); }
+.cc-routing-metrics dd { margin:.4rem 0 0; font-size:1.2rem; font-weight:800; overflow-wrap:anywhere; }
+.cc-routing-map-panel { padding:1rem; }
+.cc-routing-map-heading { display:flex; align-items:center; gap:1rem; justify-content:space-between; flex-wrap:wrap; }
+.cc-routing-map-heading h2 { font-size:1rem; margin:0; }
+.cc-routing-map-heading span, #routeMapStatus { font-size:.75rem; color:var(--mgl-text-secondary); }
+.cc-routing #truckMap { height:clamp(22rem,58dvh,50rem); min-height:22rem; }
+.cc-route-diagnostics { padding:1rem; margin-top:1rem; font-size:.85rem; }
+.cc-route-diagnostics h3 { font-size:.9rem; margin-top:1rem; }
+@media(max-width:1024px){.cc-routing-metrics {grid-template-columns:repeat(3,minmax(0,1fr));}}
+@media(max-width:575px){.cc-route-parameters,.cc-route-cost-inputs {grid-template-columns:minmax(0,1fr);} .cc-routing-metrics {grid-template-columns:repeat(2,minmax(0,1fr));} .cc-routing-heading{align-items:flex-start;flex-direction:column;}}
+
+.cc-route-diagnostics dd { overflow-wrap:anywhere; }
+.cc-routing-source { font-size:.8rem; color:var(--mgl-text-secondary); }
+
+.cc-route-parameters-panel > summary { min-height:44px; padding:.65rem .25rem; font-weight:700; }
+.cc-routing #truckMap { scroll-margin-block-start:calc(var(--mgl-topbar-height) + 1rem); }
+/* Keep the map/results in one track: a long editor must not stretch the rows above it. */
+.cc-routing-results { display:flex; flex-direction:column; gap:.75rem; min-width:0; }
+.cc-routing-results > * { margin:0; }
+@media(min-width:1200px){
+    .cc-routing { display:grid; grid-template-columns:minmax(16rem,19rem) minmax(0,1fr); gap:1rem; align-items:start; }
+    .cc-routing-heading { grid-column:1/-1; grid-row:1; }
+    .cc-route-parameters-panel { grid-column:1; grid-row:2; }
+    .cc-route-parameters,.cc-route-cost-inputs { grid-template-columns:minmax(0,1fr); }
+    .cc-routing-results { grid-column:2; grid-row:2; position:sticky; top:calc(var(--mgl-topbar-height) + .5rem); max-height:calc(100dvh - var(--mgl-topbar-height) - 1rem); overflow-y:auto; }
+    .cc-routing-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .cc-routing-notice { padding:.5rem 0; }
+    .cc-routing:has(#geographicPlanning) #truckMap { height:clamp(22rem,45dvh,40rem); }
+    .cc-route-capture-link { grid-column:1; grid-row:3; }
+}
+
+#publishedRoadPlan { min-width:0; overflow-wrap:anywhere; }
+@media(min-width:1200px){#publishedRoadPlan { grid-column:1/-1; grid-row:8; }}
+
+#geographicPlanning { min-width:0; }
+#geographicPlanning h2 { font-size:1rem; }
+.cc-geographic-stop { min-width:0; border-bottom:1px solid var(--mgl-border-subtle); padding-block:.5rem 1rem; }
+.cc-geographic-stop legend { font-size:.85rem; font-weight:700; }
+.cc-geographic-stop label { font-size:.75rem; }
+.cc-geographic-actions { display:flex; flex-wrap:wrap; gap:.4rem; margin-block:.5rem; }
+.cc-geographic-actions .btn { flex:1; font-size:.7rem; }
+.cc-geographic-results { display:grid; gap:.4rem; }
+.cc-geographic-results .btn { text-align:left; white-space:normal; overflow-wrap:anywhere; font-size:.75rem; }
+.cc-geographic-confirm { display:flex; align-items:center; gap:.6rem; min-height:44px; cursor:pointer; }
+.cc-geographic-confirm input { min-width:20px; min-height:20px; }
+@media(min-width:1200px){
+ .cc-routing:has(#geographicPlanning) #geographicPlanning { grid-column:1; grid-row:2; }
+ .cc-routing:has(#geographicPlanning) .cc-route-parameters-panel { grid-column:1/-1; grid-row:3; }
+ .cc-routing:has(#geographicPlanning) #publishedRoadPlan { grid-column:1/-1; grid-row:4; }
+}
+
+.cc-route-comparison { display:grid; gap:.5rem; margin-block:.75rem; }
+.cc-route-comparison[hidden] { display:none; }
+.cc-route-comparison section { padding:.6rem; border:1px solid var(--mgl-border-subtle); border-radius:var(--mgl-radius-md); }
+.cc-route-comparison h3 { font-size:.85rem; margin:0 0 .35rem; }
+.cc-route-comparison p { font-size:.75rem; margin:.2rem 0; overflow-wrap:anywhere; }
+.cc-stop-order { font-weight:700; }
+.cc-geographic-stop legend:focus { outline:2px solid var(--mgl-focus-ring); }

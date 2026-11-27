@@ -1,0 +1,877 @@
+@model MglConnect.Web.Models.Entrega
+@{
+    bool isDriver = ViewBag.IsDriver is true;
+    bool isFinalDelivery = Model.StatusEntrega is "Entregue" or "Cancelada";
+    ViewData["Title"] = isDriver ? "Navegação" : "Cockpit da viagem " + Model.CodigoRastreio;
+    var plano = ViewBag.PlanoRota as MglConnect.Web.Services.TruckRoutePlan ?? new MglConnect.Web.Services.TruckRoutePlan();
+    var custo = ViewBag.CustoViagem as MglConnect.Web.Services.TripCostResult ?? new MglConnect.Web.Services.TripCostResult();
+    bool demoMode = plano.DemonstracaoControlada || plano.SimulationEnabled;
+    bool roadRehearsal=plano.SimulationEnabled && !plano.DemonstracaoControlada;
+    string roadLabel=plano.GeometrySource switch {"HistoricalRoadCapture"=>"Captura viária histórica","LocalProviderFixture"=>"Provedor simulado",_=>"Rota viária"};
+    bool guidanceAllowed = plano.Confianca is { NavigationAllowed:true, Obsolete:false, Synthetic:false };
+    bool displayRoute = MglConnect.Web.Services.RoutePresentation.ValidGeometry(plano);
+    string navigationTitle=!displayRoute ? MglConnect.Web.Services.RoutePresentation.From(plano).Label
+        : demoMode ? roadRehearsal ? $"{roadLabel} · GPS sintético" : "Demonstração controlada"
+        : guidanceAllowed ? "Rota disponível" : "Traçado · orientação suspensa";
+    string navigationHint=!displayRoute ? "GPS disponível · sem orientação ou métricas de rota."
+        : demoMode ? roadRehearsal ? "OSRM genérico · caminhão não validado" : "Circuito e GPS fictícios · sem homologação"
+        : guidanceAllowed ? "Ative o GPS para acompanhar sua posição." : "GPS disponível; confirme o trajeto com a operação.";
+    var savedGps = new {
+        codigoRastreio = Model.CodigoRastreio,
+        latitude = Model.UltimaLatitudeGps,
+        longitude = Model.UltimaLongitudeGps,
+        accuracyMeters = Model.UltimaPrecisaoGps,
+        speedKmH = Model.UltimaVelocidadeGps,
+        heading = Model.UltimaDirecaoGps,
+        timestamp = (Model.UltimoGpsCapturadoEmUtc ?? Model.UltimoGpsRecebidoEmUtc) is {} captured
+            ? (DateTime?)DateTime.SpecifyKind(captured, DateTimeKind.Utc) : null,
+        isSimulated = false,
+        captureTimeKnown = Model.UltimoGpsCapturadoEmUtc.HasValue
+    };
+}
+
+<div class="cockpit-container cc-cockpit position-relative min-vh-100 d-flex flex-column">
+    
+    @if (isDriver)
+    {
+        <header class="cc-cockpit-top p-3 z-3">
+            <div class="cc-cockpit-panel-width container-fluid">
+                <div class="cc-cockpit-hud cc-driver-nav-header rounded-4">
+                    <div class="d-flex align-items-center gap-2">
+                        <i id="maneuverIcon" class="bi bi-compass text-teal" aria-hidden="true"></i>
+                        <h1 id="maneuverRoad">@navigationTitle</h1>
+                        <a asp-action="Index" class="cc-cockpit-close btn btn-outline-light ms-auto" aria-label="Voltar às viagens"><i class="bi bi-x-lg" aria-hidden="true"></i></a>
+                    </div>
+                    <p id="maneuverInstruction">@navigationHint</p>
+                    <div id="planningUpdateNotice" class="cc-planning-update" role="status" hidden><span id="planningUpdateText"></span><button id="btnReviewRoute" type="button" class="btn btn-outline-light">Ver rota</button></div>
+                    <span id="maneuverDist" hidden></span>
+                    <span id="routeTrustBadge" hidden data-confidence="@(roadRehearsal ? "GENÉRICA NÃO VALIDADA" : demoMode ? "SINTÉTICA" : "NÃO VERIFICADA")" data-navigation-allowed="@(guidanceAllowed ? "true" : "false")"></span>
+                    <div class="progress cc-cockpit-progress"><div id="tripProgressBar" class="progress-bar" role="progressbar" aria-label="@(roadRehearsal ? "Progresso do GPS sintético sobre rota viária" : demoMode ? "Progresso no circuito sintético" : "Progresso estimado sobre o trajeto")" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="width:0%"></div></div>
+                </div>
+            </div>
+        </header>
+    }
+    else
+    {
+    <div id="planningUpdateNotice" class="cc-planning-update" role="status" hidden><span id="planningUpdateText"></span><button id="btnReviewRoute" type="button" class="btn btn-outline-light">Ver rota</button></div>
+    <!-- Instrução atual e contexto do trajeto planejado. -->
+    <div class="cc-cockpit-top position-absolute top-0 start-0 end-0 p-3 z-3">
+        <div class="container-fluid cc-cockpit-panel-width">
+            <div class="card cc-cockpit-hud cc-cockpit-instruction text-white rounded-4 overflow-hidden">
+                <div class="p-3 d-flex align-items-center gap-3">
+                    <!-- Ícone Dinâmico da Próxima Manobra -->
+                    <div id="maneuverIconBox" class="cc-cockpit-maneuver d-flex align-items-center justify-content-center rounded-3">
+                        <i id="maneuverIcon" class="bi bi-arrow-up"></i>
+                    </div>
+
+                    <!-- Instrução e Nome da Rodovia / Via -->
+                    <div class="flex-grow-1 overflow-hidden">
+                        <div class="d-flex align-items-center justify-content-between">
+                            <span id="maneuverDist" class="badge text-dark fs-7 fw-extrabold px-2 py-1 mb-1" style="background-color: var(--mgl-amber);">
+                                --
+                            </span>
+                            @if (!isDriver)
+                            {
+                                <span class="fs-8 text-white-50 font-monospace">
+                                    <i class="bi bi-box-seam me-1"></i> @Model.CodigoRastreio
+                                </span>
+                            }
+                        </div>
+                        <h5 id="maneuverRoad" class="fw-extrabold text-white mb-0 text-truncate">
+                            @(plano.Confianca?.NavigationAllowed==true ? plano.PassosNavegacao.FirstOrDefault()?.NomeVia??"Aguardando GPS" : "Orientação suspensa")
+                        </h5>
+                        <div id="maneuverInstruction" class="text-white-50 fs-8 text-truncate">
+                            @(plano.PassosNavegacao.FirstOrDefault()?.Instrucao ?? "Ative o GPS para visualizar sua posição e continuar.")
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(plano.AvisoRota))
+                        {
+                            <div class="small text-warning fw-semibold mt-1" role="status">
+                                <span id="routeTrustBadge" data-confidence="@(plano.Confianca?.Confidence.ToString().ToUpperInvariant()??"NÃO AVALIADA")" data-navigation-allowed="@(plano.Confianca?.NavigationAllowed==true?"true":"false")">@(plano.Confianca?.Obsolete==true?"OBSOLETA":plano.Confianca?.Confidence.ToString().ToUpperInvariant()??"NÃO AVALIADA") · </span>
+                                @(isDriver ? plano.Confianca?.Checks.Any(c=>c.Outcome==MglConnect.Web.Services.RouteTrust.RestrictionOutcome.Incompativel)==true ? "Restrição incompatível. Orientação bloqueada; consulte a operação." : "Orientação suspensa: dados insuficientes ou de ensaio. Consulte a operação." : plano.AvisoRota)
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Botão Voltar / Sair do Cockpit -->
+                    <a asp-action="@(isDriver ? "Index" : "Details")" asp-route-id="@(isDriver ? null : Model.Id)" class="btn btn-outline-light cc-cockpit-close rounded-circle text-white-50" aria-label="@(isDriver ? "Voltar às viagens" : "Voltar aos detalhes")" title="@(isDriver ? "Voltar às viagens" : "Voltar aos detalhes")">
+                        <i class="bi bi-x-lg"></i>
+                    </a>
+                </div>
+
+                <!-- Barra de Progresso do Trajeto -->
+                <div class="progress cc-cockpit-progress">
+                    <div id="tripProgressBar" class="progress-bar" role="progressbar" aria-label="Progresso estimado sobre o trajeto" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="width: 0%;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    }
+
+    <!-- A rota planejada não representa uma posição observada. -->
+    <div id="cockpitMap" class="flex-grow-1 w-100" role="region" aria-label="Mapa da viagem"></div>
+
+    <p id="cockpitTileState" class="cc-map-tile-state" role="status">Aguardando rota ou posição GPS para carregar o mapa.</p>
+
+    @if (!isDriver)
+    {
+        <div class="position-absolute top-50 start-0 translate-middle-y ms-3 d-flex flex-column gap-2 z-2" role="group" aria-label="Modo de visualização do mapa">
+            <button id="btnModeOperational" class="btn btn-light btn-sm shadow fw-semibold" type="button">Mapa operacional</button>
+            <button id="btnModeGps" class="btn btn-outline-light btn-sm shadow fw-semibold" type="button">Navegação GPS</button>
+        </div>
+    }
+
+    <!-- CONTROLES FLUTUANTES LATERAIS (GPS, SIMULAÇÃO, DESVIO, CAMADA MAPA) -->
+    <div class="cc-cockpit-controls position-absolute end-0 top-50 translate-middle-y me-3 d-flex flex-column gap-2 z-2">
+        @if (demoMode && isDriver)
+        {
+            <div id="demoRouteControls" data-road-rehearsal="@(roadRehearsal ? "true" : "false")" data-route-source="@plano.GeometrySource" data-plan-id="@plano.PlanningId" data-delivery="@Model.Id" data-route-available="@(plano.RotaDisponivel ? "true" : "false")">
+                @Html.AntiForgeryToken()
+                <button id="btnDemoGps" class="btn btn-driver-primary" type="button" aria-pressed="false" disabled="@(!plano.RotaDisponivel || isFinalDelivery)">Iniciar GPS sintético</button>
+                <button id="btnDemoDetour" class="btn btn-outline-light" type="button" disabled="@(!plano.RotaDisponivel || isFinalDelivery)">@(roadRehearsal ? "Desvio e recálculo OSRM" : "Desvio de ensaio")</button>
+            </div>
+        }
+        @if (isDriver)
+        {
+            <button id="btnFollowPosition" class="btn btn-outline-light" type="button" aria-pressed="true" aria-label="Acompanhar posição">Acompanhar</button>
+        }
+        <button id="btnToggleGps" class="btn btn-dark border shadow @(isDriver ? "rounded-pill px-3 py-2 d-flex align-items-center gap-2" : "rounded-circle p-3")"
+                type="button" disabled="@isFinalDelivery" aria-pressed="false" aria-label="Ativar GPS do aparelho" title="Ativar GPS do aparelho">
+            <i id="gpsIcon" class="bi bi-geo-alt-fill text-warning fs-5"></i>
+            @if (isDriver)
+            {
+                <span id="gpsActionLabel">Ativar GPS</span>
+            }
+        </button>
+        @if (User.IsInRole("Admin") && !demoMode)
+        {
+            <button id="btnSimular" class="btn btn-teal border shadow rounded-circle p-3" title="Simulação administrativa; não representa uma posição real" style="background-color: var(--mgl-teal);">
+                <i id="simIcon" class="bi bi-play-fill text-dark fs-5"></i>
+            </button>
+            <button id="btnSimularDesvio" class="btn btn-warning text-dark border shadow rounded-circle p-3" title="Simulação administrativa de desvio; não representa uma viagem real" >
+                <i class="bi bi-sign-turn-right-fill fs-5"></i>
+            </button>
+        }
+        @if (!isDriver)
+        {
+            <button id="btnCamada" class="btn btn-dark border shadow rounded-circle p-3" title="Alternar mapa de ruas, escuro e satélite" aria-label="Alternar camada do mapa">
+                <i class="bi bi-layers-fill text-white fs-5"></i>
+            </button>
+        }
+    </div>
+
+    <!-- PAINEL INFERIOR DE BORDO (COCKPIT HUD FLUTUANTE) -->
+    <div class="cc-cockpit-bottom position-absolute bottom-0 start-0 end-0 p-3 z-3" role="region" aria-label="Painel operacional e ações da viagem">
+        <div class="container-fluid cc-cockpit-panel-width">
+            <div class="card cc-cockpit-hud text-white rounded-4 p-3">
+                <div class="cc-cockpit-connection"><i class="bi bi-broadcast" aria-hidden="true"></i><span id="telemetryConnectionState" role="status">Conectando à operação…</span></div>
+                @if (!isDriver) { <p id="cockpitMapStatus" class="cc-cockpit-map-status" role="status" hidden></p> }
+                <p id="gpsCollectionStatus" class="cc-cockpit-feedback text-warning" role="status" hidden></p>
+                <p id="routePositionStatus" class="small text-warning mb-2" role="status" hidden></p>
+                @if (isDriver)
+                {
+                    @if (TempData["MensagemSucesso"] is string driverMessage)
+                    {
+                        <p class="cc-cockpit-feedback text-success" role="status">@driverMessage</p>
+                    }
+                    @if (TempData["MensagemErro"] is string driverError)
+                    {
+                        <p class="cc-cockpit-feedback text-danger" role="alert">@driverError</p>
+                    }
+                    <details class="cc-driver-diagnostics">
+                        <summary>Sincronização e diagnósticos</summary>
+                        <p id="cockpitMapStatus" class="cc-cockpit-map-status" role="status" hidden></p>
+                        <partial name="_DriverOfflineQueueState" model="true" />
+                        <partial name="_DriverGpsSync" model="Model.Id" />
+                    </details>
+                }
+
+                @if (isDriver)
+                {
+                    <div class="driver-route-summary d-flex align-items-center justify-content-around gap-2 mb-3 text-center">
+                        <div>
+                            <span id="positionSourceBadge" class="badge text-white fw-bold" role="status">Aguardando posição</span>
+                            <span id="trafficStatusBadge" class="visually-hidden">Sem dados de trânsito ao vivo</span>
+                            <span id="speedValue" class="visually-hidden">0</span>
+                            <span id="fuelRemaining" class="visually-hidden">0</span>
+                            <time id="positionAge" class="small text-white-50 mt-1 d-block">Nenhum sinal recebido</time>
+                        </div>
+                        <div class="driver-route-metric">
+                            <span class="fs-8 text-white-50 text-uppercase fw-semibold">Chegada estimada</span>
+                            <h4 id="etaValue" class="fw-extrabold mb-0 text-white font-monospace">--:--</h4>
+                            <span id="etaMinutes" class="fs-8 text-teal">@((guidanceAllowed || demoMode) && plano.TempoEstimadoMinutos > 0 ? $"{plano.TempoEstimadoMinutos} min estimados" : "Sem estimativa")</span>
+                        </div>
+                        <div class="driver-route-metric">
+                            <span class="fs-8 text-white-50 text-uppercase fw-semibold">Distância</span>
+                            <h4 id="distanceRemaining" class="fw-extrabold mb-0 text-white font-monospace">@((guidanceAllowed || demoMode) && plano.RotaDisponivel ? $"{plano.DistanciaKm:F1} km" : "—")</h4>
+                            <span class="fs-8 text-white-50">estimativa</span>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                <!-- Telemetria operacional e custos; não é apresentada ao motorista. -->
+                <div class="row align-items-center g-2 mb-3 text-center">
+                    <!-- Velocímetro Digital -->
+                    <div class="col-3 border-end border-secondary">
+                        <div class="d-flex flex-column align-items-center justify-content-center">
+                            <span class="fs-8 text-white-50 text-uppercase fw-semibold">Velocidade</span>
+                            <div class="d-flex align-items-baseline gap-1">
+                                <h2 id="speedValue" class="fw-extrabold mb-0" style="color: var(--mgl-teal); font-family: monospace;">—</h2>
+                                <span class="fs-8 text-white-50">km/h</span>
+                            </div>
+                            <span id="trafficStatusBadge" class="badge text-white fw-bold fs-9 py-0"  title="O sistema ainda não tem dados de trânsito ao vivo configurados.">Sem trânsito ao vivo</span>
+                            <span id="positionSourceBadge" class="badge text-white fw-bold fs-9 py-0">Aguardando posição</span>
+                        </div>
+                    </div>
+
+                    <!-- ETA (Previsão de Chegada) -->
+                    <div class="col-3 border-end border-secondary">
+                        <span class="fs-8 text-white-50 text-uppercase fw-semibold">Chegada Prevista</span>
+                        <h4 id="etaValue" class="fw-extrabold mb-0 text-white font-monospace">--:--</h4>
+                        <span id="etaMinutes" class="fs-8 text-teal" style="color: var(--mgl-teal);">@((guidanceAllowed || demoMode) && plano.TempoEstimadoMinutos > 0 ? $"{plano.TempoEstimadoMinutos} min estimados" : "Sem estimativa")</span>
+                    </div>
+
+                    <!-- Distância Restante -->
+                    <div class="col-3 border-end border-secondary">
+                        <span class="fs-8 text-white-50 text-uppercase fw-semibold">Distância</span>
+                        <h4 id="distanceRemaining" class="fw-extrabold mb-0 text-white font-monospace">@((guidanceAllowed || demoMode) && displayRoute ? plano.DistanciaKm.ToString("F1") : "—")</h4>
+                        <span class="fs-8 text-white-50">km restantes</span>
+                    </div>
+
+                    <!-- Consumo Estimado -->
+                    <div class="col-3">
+                        <span class="fs-8 text-white-50 text-uppercase fw-semibold">Combustível</span>
+                        <h4 id="fuelRemaining" class="fw-extrabold mb-0 text-warning font-monospace">@((guidanceAllowed || demoMode) && custo.RouteCostAvailable ? custo.LitrosCombustivel.ToString("F1") : "—")</h4>
+                        <span class="fs-8 text-white-50">@((guidanceAllowed || demoMode) && custo.RouteCostAvailable ? $"L · R$ {custo.CustoCombustivel:N0}" : "Sem estimativa")</span>
+                    </div>
+                </div>
+                }
+
+                <!-- Botão de Ação Amplo (48px+ para toque no painel) -->
+                <div class="d-grid">
+                    @if (Model.StatusEntrega == "Entregue")
+                    {
+                        <div class="alert alert-success d-flex align-items-center justify-content-center gap-2 mb-0 py-2 rounded-3">
+                            <i class="bi bi-patch-check-fill fs-5"></i>
+                            <strong>Entrega concluída. Comprovante registrado.</strong>
+                        </div>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-warning btn-lg fw-extrabold py-3 rounded-3 shadow-lg d-flex align-items-center justify-content-center gap-2 fs-6 text-dark @(isDriver ? "driver-pod-button" : "")"
+                                data-bs-toggle="modal" data-bs-target="#modalPODNavegacao" style="min-height: 52px;">
+                            <i class="bi bi-patch-check-fill fs-5"></i>
+                            <span>Assinar e entregar</span>
+                        </button>
+                    }
+                </div>
+                @if (isDriver)
+                {
+                    <button type="button" class="btn btn-danger btn-lg fw-bold mt-2 driver-emergency-button"
+                            data-bs-toggle="modal" data-bs-target="#driverEmergencyModal">
+                        <i class="bi bi-telephone-fill me-2" aria-hidden="true"></i>
+                        Emergência
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (isDriver)
+{
+    <div class="modal fade" id="driverEmergencyModal" tabindex="-1" aria-labelledby="driverEmergencyTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 rounded-4">
+                <div class="modal-header bg-danger text-white">
+                    <h2 class="modal-title h5 fw-bold" id="driverEmergencyTitle">
+                        <i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>Ajuda de emergência
+                    </h2>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="fw-semibold">Se estiver em perigo imediato, ligue diretamente para os serviços de emergência.</p>
+                    <p class="small text-muted mb-3">
+                        O alerta do sistema será registrado para consulta pela operação após confirmação do servidor.
+                        Ele não substitui uma ligação e não garante monitoramento ou despacho de socorro.
+                    </p>
+                    <div id="emergencyAlertResult" class="alert alert-info" role="status" aria-live="polite">
+                        Confirme para registrar o alerta operacional.
+                    </div>
+                    <div class="d-grid gap-2">
+                        <form asp-action="CriarAlertaEmergencia" method="post" id="emergencyAlertForm">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="chaveIdempotencia" value="@Guid.NewGuid()" />
+                            <input type="hidden" name="entregaId" value="@Model.Id" />
+                            <input type="hidden" name="latitude" />
+                            <input type="hidden" name="longitude" />
+                            <input type="hidden" name="precisaoMetros" />
+                            <input type="hidden" name="localizacaoCapturadaEmUtc" />
+                            <button id="submitEmergencyAlert" type="submit" class="btn btn-warning btn-lg w-100">
+                                Registrar alerta para a operação
+                            </button>
+                        </form>
+                        <a class="btn btn-danger btn-lg" href="tel:190"><i class="bi bi-telephone-fill me-2" aria-hidden="true"></i>Polícia — 190</a>
+                        <a class="btn btn-outline-danger btn-lg" href="tel:192"><i class="bi bi-telephone-fill me-2" aria-hidden="true"></i>SAMU — 192</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL POD (PROMPT ASSINATURA DIGITAL EM TELA CHEIA MOBILE) -->
+<div class="modal fade" id="modalPODNavegacao" tabindex="-1" aria-labelledby="modalPODLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header text-white" style="background-color: var(--mgl-dark-primary);">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-patch-check-fill fs-4 text-warning"></i>
+                    <div>
+                        <h5 id="modalPODLabel" class="modal-title fw-bold mb-0">Comprovante Digital de Entrega (POD)</h5>
+                        <span class="fs-8 text-white-50">@(isDriver ? "Confirmação de recebimento" : $"Remessa {Model.CodigoRastreio} • Destinatário: {Model.DestinatarioNome}")</span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar comprovante"></button>
+            </div>
+
+            <form asp-action="FinalizarEntregaPOD" method="post" id="formPODNavegacao"
+                  data-offline-enabled="@(isDriver ? "true" : "false")" data-delivery-id="@Model.Id"
+                  data-offline-user="@User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value"
+                  data-offline-tenant="@User.FindFirst("TenantId")?.Value">
+                <input type="hidden" name="entregaId" value="@Model.Id" />
+                <input type="hidden" name="assinaturaBase64" id="assinaturaBase64Nav" />
+
+                <div class="modal-body p-4">
+                    <p id="podOfflineStatus" class="alert alert-info" role="status" hidden></p>
+                    <button id="retryOfflinePod" type="button" class="btn btn-outline-secondary mb-3" hidden>Tentar sincronizar comprovante</button>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label for="nomeRecebedorNav" class="form-label fs-7 fw-semibold">Nome de Quem Recebeu *</label>
+                            <input type="text" name="nomeRecebedor" id="nomeRecebedorNav" 
+                                   class="form-control form-control-lg fs-7" 
+                                   value="@(isDriver ? "" : Model.DestinatarioNome)" required />
+                        </div>
+                        <div class="col-md-6">
+                            <label for="documentoRecebedorNav" class="form-label fs-7 fw-semibold">Documento (RG ou CPF) *</label>
+                            <input type="text" id="documentoRecebedorNav" name="documentoRecebedor" class="form-control form-control-lg fs-7"
+                                   placeholder="000.000.000-00" required />
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="localidadePodNav" class="form-label fs-7 fw-semibold">Localidade de Confirmação</label>
+                        <input type="text" id="localidadePodNav" name="localidade" class="form-control fs-7"
+                               value="@Model.CidadeDestino - @Model.EstadoDestino" />
+                    </div>
+
+                    <!-- Canvas para Coleta de Assinatura com o Dedo -->
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label fs-7 fw-semibold mb-0">Assinatura Digital do Recebedor *</label>
+                            <button type="button" class="btn btn-link btn-sm text-decoration-none text-danger p-0 fs-8" id="btnClearSigNav">
+                                <i class="bi bi-eraser"></i> Limpar Traço
+                            </button>
+                        </div>
+                        <div class="signature-pad-container border rounded-3 p-1 bg-white shadow-inner text-center">
+                            <canvas id="sigCanvasNav" aria-label="Desenho da assinatura do recebedor" width="560" height="200" ></canvas>
+                        </div>
+                        <span class="fs-8 text-muted">Solicite que o recebedor assine com o dedo ou caneta touch no quadro acima.</span>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-mgl-teal fw-bold px-4 py-2" id="btnSubmitPODNav">
+                        <i class="bi bi-check-lg me-1"></i> Confirmar Entrega & Emitir POD
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="~/js/pod-signature.js" asp-append-version="true"></script>
+    <script src="~/js/tracker.js" asp-append-version="true"></script>
+    <script src="~/js/delivery-plan-updates.js" asp-append-version="true"></script>
+    <script src="~/js/controlled-demo-navigation.js" asp-append-version="true"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const mapElement = document.getElementById('cockpitMap');
+            if (!window.L) {
+                mapElement.classList.add('map-unavailable');
+                mapElement.textContent = 'Mapa indisponível: a biblioteca Leaflet não carregou. Verifique a conexão e atualize a página.';
+                return;
+            }
+
+            // 1. CARREGAMENTO DOS DADOS GEOGRÁFICOS E PASSOS TURN-BY-TURN
+            const navigationValidUntil = @Json.Serialize(plano.Confianca?.ValidUntilUtc);
+            const navigationAllowed = @Json.Serialize(guidanceAllowed);
+            const rawCoords = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(displayRoute ? plano.TrajetoCoordenadas : new List<MglConnect.Web.Services.RouteCoordinate>()));
+            const steps = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(plano.PassosNavegacao ?? new List<MglConnect.Web.Services.RouteStep>()));
+            const demoMode = @Json.Serialize(demoMode);
+            const isDriver = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(isDriver));
+            const isFinalDelivery = @Json.Serialize(isFinalDelivery);
+            const totalDistKm = @plano.DistanciaKm.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            const totalFuelLiters = @(isDriver ? "0" : custo.LitrosCombustivel.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            const tempoBaseMin = @((guidanceAllowed || demoMode) ? plano.TempoEstimadoMinutos : 0);
+
+            const coordinates = rawCoords.map(c => [c.Latitude, c.Longitude]);
+            const mapStatus = document.getElementById('cockpitMapStatus');
+            const reconcileMapStatus = () => {
+                mapStatus.textContent = mapElement.dataset.mapStatus || '';
+                mapStatus.hidden = !mapStatus.textContent;
+            };
+            const mapStatusObserver = new MutationObserver(reconcileMapStatus);
+            mapStatusObserver.observe(mapElement, { attributes: true, attributeFilter: ['data-map-status'] });
+
+            // Mapa de ruas como padrão para manter nomes de vias visíveis no cockpit.
+            const esriDark = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 19,
+                attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ'
+            });
+
+            // Camadas auxiliares do mapa
+            const esriImagery = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 19,
+                attribution: 'Tiles &copy; Esri'
+            });
+
+            // 3. Camada OpenStreetMap Clássico
+            const osmStandard = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+            });
+
+            // Sem centro fictício: o mapa será enquadrado pela rota ou pelo primeiro GPS válido.
+            const map = L.map('cockpitMap', {
+                layers: [osmStandard],
+                zoomControl: false,
+                attributionControl: true
+            });
+            map.attributionControl.addAttribution('Rotas: <a href="https://project-osrm.org/">OSRM</a> / dados &copy; OpenStreetMap contributors');
+
+            esriDark.on('tileerror', function () {
+                if (map.hasLayer(esriDark)) {
+                    map.removeLayer(esriDark);
+                    osmStandard.addTo(map);
+                }
+            });
+            const tileState=document.getElementById('cockpitTileState');
+            let loadedTiles=0, failedTiles=0, batchLoaded=0, batchFailed=0;
+            mapElement.dataset.tilesLoaded='0';mapElement.dataset.tilesFailed='0';
+            function showTileResult() {
+                tileState.hidden=batchLoaded>0 && batchFailed===0;
+                tileState.textContent=batchFailed>0 ? 'Mapa de fundo incompleto. Rota e GPS continuam visíveis.' : 'Carregando mapa…';
+                mapElement.dataset.tileState=batchFailed>0 ? (batchLoaded>0?'partial':'error') : batchLoaded>0?'loaded':'loading';
+            }
+            osmStandard.on('loading',()=>{batchLoaded=0;batchFailed=0;showTileResult();});
+            osmStandard.on('tileload',()=>{loadedTiles++;batchLoaded++;mapElement.dataset.tilesLoaded=String(loadedTiles);showTileResult();});
+            osmStandard.on('tileerror',()=>{failedTiles++;batchFailed++;mapElement.dataset.tilesFailed=String(failedTiles);showTileResult();});
+            osmStandard.on('load',showTileResult);
+
+            // Adiciona o Seletor no canto superior direito do mapa
+            const baseMaps = { "OpenStreetMap (ruas)": osmStandard };
+            if (!isDriver) {
+                baseMaps["Mapa escuro (Esri)"] = esriDark;
+                baseMaps["Satélite (Esri)"] = esriImagery;
+                L.control.layers(baseMaps, null, { position: 'topright' }).addTo(map);
+            }
+
+            if (coordinates.length === 0) {
+                map.getContainer().dataset.mapStatus = demoMode ? 'Rota de demonstração indisponível.' : '';
+            }
+
+            const tracker = new MglCockpitTracker({
+                map: map,
+                entregaId: @Model.Id,
+                codigoRastreio: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.CodigoRastreio)),
+                coordinates: coordinates,
+                navigationAllowed: navigationAllowed,
+                demoMode: demoMode,
+                navigationValidUntil: navigationValidUntil,
+                steps: steps,
+                totalDistKm: totalDistKm,
+                totalFuelLiters: totalFuelLiters,
+                tempoBaseMinutos: tempoBaseMin,
+                baseMaps: baseMaps,
+                activeLayerName: "OpenStreetMap (ruas)"
+            });
+
+            if(!isFinalDelivery)window.mglDeliveryPlanUpdates?.(tracker,@Model.Id,@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new{id=plano.PlanningId,revision=plano.PlanRevision,stopCount=plano.RequestedStops.Count,distance=plano.RotaDisponivel?(decimal?)plano.DistanciaKm:null,validUntil=plano.ValidUntilUtc})));
+            const savedGps = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(savedGps));
+            tracker.applyTelemetryPosition(savedGps, { snap: true });
+            if(demoMode && !isFinalDelivery)window.mglDemoNavigation?.(tracker, map, @Model.Id);
+            const followButton=document.getElementById('btnFollowPosition');
+            followButton?.addEventListener('click',()=>{
+                tracker.setFollowVehicle(!tracker.followVehicle);
+                followButton.setAttribute('aria-pressed',String(tracker.followVehicle));
+            });
+
+            let viewMode = isDriver ? 'gps' : 'operational';
+            const btnModeOperational = document.getElementById('btnModeOperational');
+            const btnModeGps = document.getElementById('btnModeGps');
+
+            function setMapMode(mode) {
+                viewMode = mode;
+                tracker.setFollowVehicle(mode === 'gps');
+                if (!isDriver) {
+                    btnModeOperational.classList.toggle('btn-light', mode === 'operational');
+                    btnModeOperational.classList.toggle('btn-outline-light', mode !== 'operational');
+                    btnModeGps.classList.toggle('btn-light', mode === 'gps');
+                    btnModeGps.classList.toggle('btn-outline-light', mode !== 'gps');
+                }
+
+                if (mode === 'operational' && tracker.routePolyline) {
+                    tracker.fitPlannedRoute();
+                } else if (mode === 'gps' && tracker.currentLatLng) {
+                    map.setView(tracker.currentLatLng, Math.max(map.getZoom(), 15), { animate: true });
+                } else if (mode === 'gps' && coordinates.length > 0) {
+                    tracker.fitPlannedRoute();
+                    mapElement.dataset.mapStatus = 'Aguardando uma posição GPS válida; a posição simulada não será usada como GPS real.';
+                }
+            }
+
+            if (!isDriver) {
+                btnModeOperational.addEventListener('click', () => setMapMode('operational'));
+                btnModeGps.addEventListener('click', () => setMapMode('gps'));
+            }
+            setMapMode(viewMode);
+
+            // Alternador rápido de camadas via botão flutuante touch do Cockpit HUD
+                const btnCamada = document.getElementById('btnCamada');
+                if (btnCamada) {
+                    btnCamada.addEventListener('click', function () {
+                        if (tracker) {
+                            tracker.cycleBaseLayer();
+                        }
+                    });
+                }
+
+                // Cálculo do ETA Inicial
+                function calcularEta(minutosRestantes) {
+                    const agora = new Date();
+                    agora.setMinutes(agora.getMinutes() + minutosRestantes);
+                    const h = String(agora.getHours()).padStart(2, '0');
+                    const m = String(agora.getMinutes()).padStart(2, '0');
+                    return `${h}:${m}`;
+                }
+                if (navigationAllowed && tempoBaseMin > 0) {
+                    document.getElementById('etaValue').textContent = calcularEta(tempoBaseMin);
+                }
+
+                // 4. SIMULAÇÃO AUTOMÁTICA DE DESLOCAMENTO COM SUAVIZAÇÃO & STREAMING SIGNALR
+                let simIdx = 0;
+                let simInterval = null;
+                let isSimulating = false;
+
+                const btnSimular = document.getElementById('btnSimular');
+                const simIcon = document.getElementById('simIcon');
+                const btnSimularDesvio = document.getElementById('btnSimularDesvio');
+                const simulationBadge = document.getElementById('positionSourceBadge');
+                if (btnSimular) btnSimular.disabled = isFinalDelivery || !navigationAllowed || coordinates.length < 2;
+                if (btnSimularDesvio) btnSimularDesvio.disabled = isFinalDelivery || !navigationAllowed || coordinates.length < 2;
+
+                function pararSimulacao() {
+                    if (simInterval) clearInterval(simInterval);
+                    simInterval = null;
+                    isSimulating = false;
+                    if (simIcon) simIcon.className = 'bi bi-play-fill text-dark fs-5';
+                    if (btnSimular) btnSimular.style.backgroundColor = 'var(--mgl-teal)';
+                }
+
+                function calcularBearing(lat1, lon1, lat2, lon2) {
+                    const toRad = (d) => d * Math.PI / 180;
+                    const toDeg = (r) => r * 180 / Math.PI;
+                    const dLon = toRad(lon2 - lon1);
+                    const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+                    const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) - Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+                    return (toDeg(Math.atan2(y, x)) + 360) % 360;
+                }
+
+                if (btnSimular) btnSimular.addEventListener('click', function () {
+                    if (isSimulating) {
+                        pararSimulacao();
+                    } else {
+                        isSimulating = true;
+                        simulationBadge.textContent = 'SIMULAÇÃO — POSIÇÃO FICTÍCIA';
+                        simulationBadge.classList.remove('text-success');
+                        simulationBadge.classList.add('text-warning');
+                        simIcon.className = 'bi bi-pause-fill text-white fs-5';
+                        btnSimular.style.backgroundColor = 'var(--mgl-error)';
+
+                        simInterval = setInterval(function () {
+                            if (simIdx >= coordinates.length - 1) {
+                                pararSimulacao();
+                                document.getElementById('distanceRemaining').textContent = '0.0';
+                                document.getElementById('speedValue').textContent = '0';
+                                document.getElementById('tripProgressBar').style.width = '100%';
+                                
+                                tracker.showToastAlert(
+                                    'Simulação encerrada. Nenhum POD foi registrado; uma entrega real exige confirmação independente.',
+                                    'bi-info-circle-fill',
+                                    'var(--mgl-accent-primary)');
+                                return;
+                            }
+
+                            const pAnt = coordinates[simIdx];
+                            simIdx += Math.max(1, Math.floor(coordinates.length / 100));
+                            if (simIdx >= coordinates.length) simIdx = coordinates.length - 1;
+
+                            const currentPos = coordinates[simIdx];
+                            const heading = calcularBearing(pAnt[0], pAnt[1], currentPos[0], currentPos[1]);
+
+                            // Velocidade dinâmica simulada
+                            const pct = (simIdx / (coordinates.length - 1));
+                            const rndSpeed = pct > 0.85 ? Math.floor(35 + Math.random() * 10) : Math.floor(62 + Math.random() * 14);
+
+                            // Atualiza posição suavizada via requestAnimationFrame no tracker
+                            tracker.applyTelemetryPosition({ latitude: currentPos[0], longitude: currentPos[1], speedKmH: rndSpeed, heading, timestamp: new Date().toISOString(), isSimulated: true });
+                            map.panTo(currentPos, { animate: true, duration: 0.4 });
+
+                            // Emite streaming de telemetria SignalR para o backend
+                            tracker.emitTelemetry(currentPos[0], currentPos[1], rndSpeed, heading, null, true);
+
+                            // Atualiza progresso e métricas
+                            document.getElementById('tripProgressBar').style.width = (pct * 100).toFixed(0) + '%';
+                            const distRestante = (totalDistKm * (1 - pct)).toFixed(1);
+                            document.getElementById('distanceRemaining').textContent = distRestante;
+
+                            const fuelRestante = (totalFuelLiters * (1 - pct)).toFixed(1);
+                            document.getElementById('fuelRemaining').textContent = fuelRestante;
+
+                            // Atualiza Manobras Turn-by-Turn
+                            if (steps && steps.length > 0) {
+                                const stepIdx = Math.min(steps.length - 1, Math.floor(pct * steps.length));
+                                const currentStep = steps[stepIdx];
+                                if (currentStep) {
+                                    document.getElementById('maneuverRoad').textContent = currentStep.NomeVia || 'Rodovia em Trânsito';
+                                    document.getElementById('maneuverInstruction').textContent = currentStep.Instrucao || 'Continue no percurso';
+                                    document.getElementById('maneuverIcon').className = `bi ${currentStep.IconeBootstrap || 'bi-arrow-up'}`;
+                                    
+                                    const distStep = currentStep.DistanciaMetros * (1 - (pct * steps.length - stepIdx));
+                                    document.getElementById('maneuverDist').textContent = distStep >= 1000 
+                                        ? `Em ${(distStep/1000).toFixed(1)} km` 
+                                        : `Em ${Math.max(50, Math.round(distStep))} m`;
+                                }
+                            }
+                        }, 600);
+                    }
+                });
+
+                // 5. TESTE DE REROUTING: BOTÃO PARA FORÇAR DESVIO DE 80 METROS (OFF-ROUTE)
+                if (btnSimularDesvio) {
+                    btnSimularDesvio.addEventListener('click', function () {
+                        pararSimulacao();
+                        const curPos = tracker.currentLatLng || L.latLng(coordinates[0][0], coordinates[0][1]);
+                        
+                        // Injeta desvio de ~80 metros a leste da rota atual
+                        const offLat = curPos.lat + 0.00075;
+                        const offLng = curPos.lng + 0.00075;
+                        const offHeading = (tracker.currentHeading + 55) % 360;
+
+                        tracker.applyTelemetryPosition({ latitude: offLat, longitude: offLng, speedKmH: 55, heading: offHeading, timestamp: new Date().toISOString(), isSimulated: true });
+                        map.panTo([offLat, offLng], { animate: true, duration: 0.5 });
+                        tracker.showToastAlert('⚠️ Forçando desvio lateral de ~80m para teste de histerese (3 frames)...');
+
+                        // Envia 3 frames consecutivos ao backend para acionar RouteDeviationEngine
+                        let frameCount = 0;
+                        const frameInterval = setInterval(() => {
+                            frameCount++;
+                            const stepLat = offLat + (frameCount * 0.0001);
+                            const stepLng = offLng + (frameCount * 0.0001);
+                            tracker.applyTelemetryPosition({ latitude: stepLat, longitude: stepLng, speedKmH: 58, heading: offHeading, timestamp: new Date().toISOString(), isSimulated: true });
+                            if (tracker.hubConnection && tracker.hubConnection.state === signalR.HubConnectionState.Connected) {
+                                tracker.hubConnection.invoke(
+                                    'SendVehicleTelemetry',
+                                    tracker.codigoRastreio,
+                                    stepLat,
+                                    stepLng,
+                                    58,
+                                    offHeading,
+                                    null,
+                                    true);
+                            }
+                            if (frameCount >= 3) {
+                                clearInterval(frameInterval);
+                                simulationBadge.textContent = 'SIMULAÇÃO — DESVIO FICTÍCIO';
+                                simulationBadge.classList.remove('text-success');
+                                simulationBadge.classList.add('text-warning');
+                            }
+                        }, 500);
+                    });
+                }
+
+                // 6. SUPORTE A GEOLOCATION NATIVA (GPS REAL DO DISPOSITIVO)
+                let watchId = null;
+                let hasGpsFix = false;
+                let emergencyPosition = null;
+                const btnGps = document.getElementById('btnToggleGps');
+                const gpsIcon = document.getElementById('gpsIcon');
+                const gpsCollectionStatus = document.getElementById('gpsCollectionStatus');
+
+                window.addEventListener('mgl:gps-scope-unavailable', () => {
+                    if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+                    btnGps.disabled = true; btnGps.setAttribute('aria-pressed', 'false');
+                    const label = document.getElementById('gpsActionLabel'); if (label) label.textContent = 'Reabra a viagem';
+                });
+                btnGps.addEventListener('click', function () {
+                    if (watchId !== null) {
+                        navigator.geolocation.clearWatch(watchId);
+                        watchId = null;
+                        tracker.setFollowVehicle(false);
+                        gpsIcon.className = 'bi bi-geo-alt text-warning fs-5';
+                        btnGps.setAttribute('aria-pressed', 'false');
+                        btnGps.setAttribute('aria-label', 'Ativar GPS do aparelho');
+                        const label = document.getElementById('gpsActionLabel');
+                        if (label) label.textContent = 'Ativar GPS';
+                        mapElement.dataset.mapStatus = 'GPS do aparelho desativado. Exibindo somente o último sinal conhecido.';
+                    } else {
+                        if (!('geolocation' in navigator)) {
+                            alert('Geolocalização não é suportada neste navegador.');
+                            return;
+                        }
+
+                        gpsIcon.className = 'bi bi-broadcast text-success fs-5';
+                        btnGps.setAttribute('aria-pressed', 'true');
+                        btnGps.setAttribute('aria-label', 'Desativar GPS do aparelho');
+                        const label = document.getElementById('gpsActionLabel');
+                        if (label) label.textContent = 'Desativar GPS';
+                        gpsCollectionStatus.hidden = true; gpsCollectionStatus.textContent = '';
+                        mapElement.dataset.gpsState = 'waiting';
+                        mapElement.dataset.mapStatus = 'Aguardando uma posição GPS válida do aparelho.';
+                        watchId = navigator.geolocation.watchPosition(
+                            function (pos) {
+                                const lat = pos.coords.latitude;
+                                const lng = pos.coords.longitude;
+                                const speed = Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0 ? pos.coords.speed * 3.6 : null;
+                                const heading = Number.isFinite(pos.coords.heading) && pos.coords.heading >= 0 && pos.coords.heading < 360
+                                    ? pos.coords.heading
+                                    : null;
+                                const timestamp = new Date(pos.timestamp).toISOString();
+                                if (pos.coords.accuracy > 50) {
+                                    tracker.emitTelemetry(lat,lng,speed,heading,pos.coords.accuracy,false,timestamp);
+                                    tracker.showToastAlert('Leitura imprecisa: não usada para navegação; o histórico pode preservá-la para auditoria.', 'bi-geo-alt-fill','var(--mgl-warning)');
+                                    return;
+                                }
+                                if (!tracker.applyTelemetryPosition({ latitude: lat, longitude: lng, speedKmH: speed,
+                                    heading, accuracyMeters: pos.coords.accuracy, timestamp, isSimulated: false },
+                                    { snap: !hasGpsFix, localOnly: true })) return;
+                                emergencyPosition = {
+                                    latitude: lat,
+                                    longitude: lng,
+                                    accuracy: pos.coords.accuracy,
+                                    capturedAt: new Date(pos.timestamp).toISOString()
+                                };
+
+                                hasGpsFix = true;
+                                if (['waiting','denied','unavailable','timeout'].includes(mapElement.dataset.gpsState)
+                                    || mapElement.dataset.mapStatus?.startsWith('Aguardando uma posição GPS')) {
+                                    delete mapElement.dataset.mapStatus;
+                                }
+                                gpsCollectionStatus.hidden = true; gpsCollectionStatus.textContent = '';
+                                gpsIcon.className = 'bi bi-broadcast text-success fs-5';
+                                mapElement.dataset.gpsState = 'received';
+                                tracker.emitTelemetry(lat, lng, speed, heading, pos.coords.accuracy, false, timestamp);
+                                // The tracker owns camera movement and respects the Follow control.
+                            },
+                            function (err) {
+                                const states = { 1: 'denied', 2: 'unavailable', 3: 'timeout' };
+                                const messages = {
+                                    1: 'Permissão de localização negada. Autorize nas configurações do navegador e ative o GPS novamente.',
+                                    2: 'Localização indisponível. Confira o sinal e aguarde uma nova leitura.',
+                                    3: 'Tempo de espera do GPS esgotado. Aguardando uma nova leitura.'
+                                };
+                                gpsIcon.className = 'bi bi-geo-alt text-danger fs-5';
+                                mapElement.dataset.gpsState = states[err.code] || 'unavailable';
+                                delete mapElement.dataset.mapStatus;
+                                gpsCollectionStatus.textContent = messages[err.code] || messages[2];
+                                gpsCollectionStatus.hidden = false;
+                                if (err.code === 1) {
+                                    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+                                    watchId = null;
+                                    btnGps.setAttribute('aria-pressed', 'false');
+                                    btnGps.setAttribute('aria-label', 'Ativar GPS do aparelho');
+                                    const label = document.getElementById('gpsActionLabel');
+                                    if (label) label.textContent = 'Ativar GPS';
+                                }
+                            },
+                            { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+                        );
+                        setMapMode('gps');
+                    }
+                });
+
+                function finishNavigation(status = 'Entregue') {
+                    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+                    watchId = null;
+                    pararSimulacao();
+                    tracker.completeDelivery(status);
+                    document.querySelectorAll('.cc-cockpit-feedback').forEach(message => message.remove());
+                    mapElement.dataset.mapStatus = 'Viagem encerrada. Sem novas atualizações GPS.';
+                    gpsIcon.className = 'bi bi-geo-alt text-secondary fs-5';
+                    btnGps.disabled = true;
+                    btnGps.setAttribute('aria-pressed', 'false');
+                    btnGps.setAttribute('aria-label', 'GPS encerrado');
+                    const label = document.getElementById('gpsActionLabel');
+                    if (label) label.textContent = 'GPS encerrado';
+                    const podTrigger = document.querySelector('[data-bs-target="#modalPODNavegacao"]');
+                    if (podTrigger) { podTrigger.disabled = true; podTrigger.textContent = status === 'Cancelada' ? 'Entrega cancelada' : 'Entrega confirmada'; }
+                }
+                const deliveryConfirmed = event => {
+                    if (Number(event.detail?.deliveryId) === @Model.Id) finishNavigation();
+                };
+                window.addEventListener('mgl:delivery-confirmed', deliveryConfirmed);
+                if (isFinalDelivery) finishNavigation(@Json.Serialize(Model.StatusEntrega));
+
+                window.addEventListener('pagehide', () => {
+                    window.removeEventListener('mgl:delivery-confirmed', deliveryConfirmed);
+                    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+                    pararSimulacao();
+                    mapStatusObserver.disconnect();
+                    tracker.destroy();
+                }, { once: true });
+
+                const emergencyForm = document.getElementById('emergencyAlertForm');
+                if (emergencyForm) {
+                    emergencyForm.addEventListener('submit', async function (event) {
+                        event.preventDefault();
+                        const result = document.getElementById('emergencyAlertResult');
+                        const submitButton = document.getElementById('submitEmergencyAlert');
+                        if (emergencyPosition) {
+                            emergencyForm.elements.latitude.value = emergencyPosition.latitude;
+                            emergencyForm.elements.longitude.value = emergencyPosition.longitude;
+                            emergencyForm.elements.precisaoMetros.value = emergencyPosition.accuracy;
+                            emergencyForm.elements.localizacaoCapturadaEmUtc.value = emergencyPosition.capturedAt;
+                        }
+                        submitButton.disabled = true;
+                        result.className = 'alert alert-info';
+                        result.textContent = 'Enviando solicitação e aguardando confirmação do servidor…';
+                        try {
+                            const response = await fetch(emergencyForm.action, {
+                                method: 'POST',
+                                body: new FormData(emergencyForm),
+                                credentials: 'same-origin',
+                                headers: { 'Accept': 'application/json' }
+                            });
+                            const payload = await response.json();
+                            if (!response.ok || payload.registrado !== true) {
+                                throw new Error(payload.mensagem || 'O servidor não confirmou o registro.');
+                            }
+                            result.className = 'alert alert-success';
+                            result.textContent = `${payload.mensagem} Localização: ${payload.localizacao}. Identificador: ${payload.alertaId}.`;
+                            submitButton.textContent = 'Alerta registrado';
+                        } catch (error) {
+                            result.className = 'alert alert-danger';
+                            result.textContent = `Não foi possível confirmar o registro do alerta. ${error.message || 'Verifique a conexão e reenvie para consultar o mesmo acionamento.'} Se houver perigo imediato, ligue para 190 ou 192.`;
+                            submitButton.disabled = false;
+                        }
+                    });
+                }
+
+
+        });
+    </script>
+}
